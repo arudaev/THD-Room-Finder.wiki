@@ -1,145 +1,189 @@
 # Building from Source
 
-This guide walks you through setting up the development environment and building THD Room Finder from source.
+Step-by-step build guide for both Android and iOS.
 
-## Prerequisites
+---
+
+## Android
+
+### Prerequisites
 
 | Requirement | Version | Notes |
 |-------------|---------|-------|
-| **Android Studio** | Latest stable (Ladybug+) | Includes bundled JDK 21 and Android SDK manager |
-| **JDK** | 21 | AGP 9 requires JDK 21. Android Studio bundles a compatible JDK. |
-| **Android SDK** | API 36 | Install via Android Studio's SDK Manager |
-| **Git** | Any recent version | For cloning the repository |
+| **JDK** | 21 | AGP 9 requires JDK 21. Android Studio bundles one. |
+| **Android SDK** | API 36 | Install via Android Studio → SDK Manager |
+| **Android Studio** | Latest stable | Optional — Gradle CLI works standalone |
 
-## Clone the Repository
+### Set JAVA_HOME
 
-```bash
-git clone --recurse-submodules https://github.com/HlexNC/THD-Room-Finder.git
-cd THD-Room-Finder
-```
+AGP 9 will fail if `JAVA_HOME` points to anything other than JDK 21.
 
-The `--recurse-submodules` flag pulls the `docs/` wiki submodule.
-
-## Set Up JAVA_HOME
-
-AGP 9 requires JDK 21. If your system's default Java is not JDK 21, you must set `JAVA_HOME` explicitly.
-
-### Windows (Command Prompt)
-
-```cmd
-set JAVA_HOME=C:\Program Files\Android\Android Studio\jbr
-```
-
-### Windows (PowerShell)
-
+**Windows (PowerShell)**
 ```powershell
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 ```
 
-### macOS
+**Windows (Command Prompt)**
+```cmd
+set JAVA_HOME=C:\Program Files\Android\Android Studio\jbr
+```
 
+**macOS / Linux**
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ```
 
-### Linux
+### Clone
 
 ```bash
-export JAVA_HOME="$HOME/android-studio/jbr"
+git clone --recurse-submodules https://github.com/arudaev/THD-Room-Finder.git
+cd THD-Room-Finder
 ```
 
-> **Tip:** Add the export to your shell profile (`.bashrc`, `.zshrc`, etc.) to make it persistent.
-
-## Build Commands
+### Build Commands
 
 ```bash
-# Build debug APK
+# Debug APK (no signing required)
 ./gradlew assembleDebug
 
-# Build release APK (unsigned unless KEYSTORE_FILE env var is set)
+# Release APK (unsigned unless KEYSTORE_FILE is set — see below)
 ./gradlew assembleRelease
 
-# Run all unit tests
+# Unit tests
 ./gradlew test
 
-# Run lint checks
+# Lint
 ./gradlew lint
 
-# Clean build artifacts
+# Clean
 ./gradlew clean
-
-# Install debug APK on a connected device/emulator
-./gradlew installDebug
 ```
 
-On Windows, use `gradlew.bat` instead of `./gradlew`, or run from Git Bash.
+On Windows outside Git Bash, use `gradlew.bat` instead of `./gradlew`.
 
-## Opening in Android Studio
+### Release APK — Signing
 
-1. Open Android Studio
-2. Select **File → Open** and navigate to the cloned `THD-Room-Finder` directory
-3. Wait for Gradle sync to complete (first sync may take several minutes to download dependencies)
-4. Select a device or emulator from the device dropdown
-5. Click **Run** (green play button)
+A release build is unsigned by default. To produce a properly signed APK, set these four environment variables before running `assembleRelease`:
 
-## Project Configuration Files
+```bash
+export KEYSTORE_FILE=/absolute/path/to/release.jks
+export KEYSTORE_PASSWORD=<store password>
+export KEY_ALIAS=<key alias>
+export KEY_PASSWORD=<key password>
+
+./gradlew assembleRelease
+# → app/build/outputs/apk/release/app-release.apk  (signed)
+```
+
+The signing config in `app/build.gradle.kts` reads these variables at build time. If any are missing, the APK is built unsigned.
+
+**No keystore locally?** See [[Installing on Device]] for how to download the CI-signed release APK from GitHub Releases using the `GITHUB_TOKEN`.
+
+### Output Locations
+
+| Build type | APK path |
+|------------|----------|
+| Debug | `app/build/outputs/apk/debug/app-debug.apk` |
+| Release (signed) | `app/build/outputs/apk/release/app-release.apk` |
+| Release (unsigned) | `app/build/outputs/apk/release/app-release-unsigned.apk` |
+
+### Project Configuration Files
 
 | File | Purpose |
 |------|---------|
 | `build.gradle.kts` (root) | Plugin declarations |
 | `app/build.gradle.kts` | App module config, dependencies, signing |
 | `settings.gradle.kts` | Module includes, repository config |
-| `gradle/libs.versions.toml` | Version catalog (all dependency versions) |
+| `gradle/libs.versions.toml` | Version catalog |
 | `gradle.properties` | Gradle JVM args, AndroidX, KSP flag |
 
-### Key Properties (`gradle.properties`)
+### Common Build Issues
 
-```properties
-org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-android.useAndroidX=true
-kotlin.code.style=official
-android.nonTransitiveRClass=true
-android.disallowKotlinSourceSets=false  # Required for KSP + AGP 9
-```
+**`Unsupported class file major version` / JDK version errors**
+Ensure `JAVA_HOME` points to JDK 21. Check with `java -version`.
 
-## Common Issues
+**Hilt compilation fails with `BaseExtension not found`**
+Hilt must be **2.59.1 or higher**. Version is in `gradle/libs.versions.toml`.
 
-### Build fails with JDK version errors
-
-**Symptom:** `"invalid source release"` or `"Unsupported class file major version"`
-
-**Fix:** Ensure `JAVA_HOME` points to JDK 21. AGP 9 does not support JDK 8 or 17. Check with:
-
-```bash
-java -version
-echo $JAVA_HOME
-```
-
-### Hilt compilation fails with "BaseExtension not found"
-
-**Symptom:** Annotation processing error during Hilt compilation
-
-**Fix:** Ensure Hilt version is **2.59.1 or higher**. Earlier versions (2.56, 2.58) are not compatible with AGP 9. The version is defined in `gradle/libs.versions.toml`.
-
-### Windows: file lock errors on `app/build/test-results/`
-
-**Symptom:** `"The process cannot access the file because it is being used by another process"`
-
-**Fix:** Kill orphaned Java/Gradle processes and clear the locked directory:
-
+**Windows file lock on `app/build/test-results/`**
+Kill orphaned Java processes and remove the directory:
 ```bash
 taskkill /F /IM java.exe
 rm -rf app/build/test-results
 ```
 
-### KSP errors about Kotlin source sets
+**KSP source set errors**
+Ensure `android.disallowKotlinSourceSets=false` is in `gradle.properties`.
 
-**Symptom:** KSP annotation processing fails with source set errors
+---
 
-**Fix:** Ensure `android.disallowKotlinSourceSets=false` is set in `gradle.properties`. This is required for KSP compatibility with AGP 9.
+## iOS
 
-### Gradle sync takes very long
+### Prerequisites
 
-**Symptom:** First sync downloads hundreds of MB
+- macOS with the latest stable Xcode (required — iOS builds cannot run on Windows/Linux)
+- An Apple ID signed into Xcode (for device runs; simulator needs nothing)
 
-**Fix:** This is normal for the first build. Subsequent builds use the Gradle cache. Ensure you have a stable internet connection and at least 4GB of free RAM.
+### Open the Project
+
+```bash
+open ios/THDRoomFinder.xcodeproj
+```
+
+Or open manually in Xcode: **File → Open** → select `ios/THDRoomFinder.xcodeproj`.
+
+### Build for Simulator (no signing needed)
+
+In Xcode:
+1. Select an iPhone simulator from the device dropdown (e.g., iPhone 16)
+2. Press **Run** (⌘R)
+
+From the command line on macOS:
+```bash
+xcodebuild \
+  -project ios/THDRoomFinder.xcodeproj \
+  -scheme THDRoomFinder \
+  -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+  CODE_SIGNING_ALLOWED=NO \
+  build
+```
+
+### Build for Real Device
+
+1. Open the `THDRoomFinder` target → **Signing & Capabilities**
+2. Set **Team** to your Apple ID
+3. If Xcode asks for a unique bundle ID, change `de.thd.roomfinder.ios` to `de.thd.roomfinder.ios.<yourname>`
+4. Select your connected iPhone in the device dropdown
+5. Press **Run**
+
+Xcode signs the app automatically with your personal provisioning profile.
+
+### Run Tests
+
+```bash
+xcodebuild \
+  -project ios/THDRoomFinder.xcodeproj \
+  -scheme THDRoomFinder \
+  -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+  -only-testing:THDRoomFinderTests \
+  CODE_SIGNING_ALLOWED=NO \
+  test
+```
+
+### App Intents / Shortcuts
+
+After the first successful install, open **Apple Shortcuts** and search for `THD Room Finder`. The app exposes:
+- `Find Free Rooms` intent
+- `Open Room` intent
+
+---
+
+## CI Scripts
+
+| Script | What it does |
+|--------|-------------|
+| `scripts/dev/android-build.sh <task>` | Runs `./gradlew <task>` with CI-safe flags |
+| `scripts/dev/android-test.sh <task>` | Runs Gradle test + lint tasks |
+| `scripts/ci/package-ios-simulator.sh` | Zips the simulator `.app` bundle for Appetize |
+| `scripts/ci/export-ios-testflight.sh` | Archives and exports a TestFlight IPA |
+| `scripts/ci/upload-appetize.sh` | Uploads APK or sim bundle to Appetize |

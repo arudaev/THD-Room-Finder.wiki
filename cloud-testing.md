@@ -1,151 +1,100 @@
-# Local-First Cloud Workflow
+# CI and Delivery
 
-THD Room Finder now ships with a local-first delivery model:
+How GitHub Actions builds, tests, and ships THD Room Finder.
 
-- local development is the default
-- GitHub Codespaces is supported as an optional backup workspace
-- GitHub Actions validates Android and iOS changes
-- Appetize provides browser-based previews
-- TestFlight is the supported real-device path for iPhone testers
+---
 
-## Delivery Model
+## CI Workflows
 
-### Android
+| Workflow | Triggers | What it does |
+|----------|----------|-------------|
+| `ci.yml` | push, PR | Build + test Android and iOS |
+| `release.yml` | tag `v*` | Release APK + iOS source + TestFlight upload |
+| `appetize.yml` | push to `main`, manual dispatch | Upload preview builds to Appetize |
+| `pages.yml` | push to `main` | Deploy `website/` to GitHub Pages |
 
-- Primary development path: local Windows or local Android Studio
-- Preview path: Appetize browser preview from `main`
-- Real-device install path: signed APK from GitHub Releases
+### `ci.yml` — Continuous Integration
 
-### iOS
+- **Android** (`ubuntu-latest`): `assembleDebug`, unit tests, lint
+- **iOS** (`macos-latest`): simulator build + `THDRoomFinderTests`
+- Flaky network steps use `nick-fields/retry@v3` with `max_attempts: 2`
 
-- Primary development path: local Mac with Xcode for maintainers, plus GitHub Actions for cloud validation
-- Preview path: Appetize browser preview from a zipped simulator `.app`
-- Real-device install path: TestFlight only
-- Public GitHub release asset: iOS source zip only
+### `release.yml` — Tagged Releases
 
-## Local Workflow
+Triggered by a `v*` tag (e.g. `v1.2.3`).
 
-### Android
+1. Android: validates, then builds signed APK (requires `KEYSTORE_*` secrets)
+2. iOS: builds simulator bundle; uploads TestFlight IPA if Apple credentials are present
+3. Creates a GitHub Release with:
+   - `thd-room-finder-<version>.apk` — signed Android APK
+   - `thd-room-finder-ios-source-<version>.zip` — iOS Xcode project
 
-Recommended local commands:
-
+To create a release:
 ```bash
-bash scripts/dev/android-build.sh assembleDebug
-bash scripts/dev/android-test.sh test lint
-./gradlew installDebug
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
-Use a connected Android device or a local Android Studio emulator for interactive QA.
+### `appetize.yml` — Browser Preview
 
-### iOS
+Uploads the latest `main` build to [Appetize.io](https://appetize.io) so anyone can run the app in a browser without installing anything.
 
-For local maintainer work:
+---
 
-- open [`ios/THDRoomFinder.xcodeproj`](../ios/THDRoomFinder.xcodeproj) in Xcode on macOS
-- run the app in an iPhone simulator or on a personally signed device
-- use [`ios/scripts/build-and-launch.sh`](../ios/scripts/build-and-launch.sh) if you want a CLI-first launch flow on macOS
+## GitHub Secrets
 
-For real tester installs, use TestFlight rather than sideloading from GitHub.
+### Android Release Signing
 
-## Optional Codespaces
+| Secret | Purpose |
+|--------|---------|
+| `KEYSTORE_FILE` | Absolute path or base64 of the release `.jks` |
+| `KEYSTORE_PASSWORD` | Keystore store password |
+| `KEY_ALIAS` | Key alias inside the keystore |
+| `KEY_PASSWORD` | Key password |
 
-The repository includes a complete [`.devcontainer`](../.devcontainer/devcontainer.json) so Codespaces can be used without manual Android SDK surgery.
+If any of these are absent, `assembleRelease` produces an unsigned APK.
 
-The devcontainer provisions:
+### Appetize
 
-- JDK 21
-- Android SDK command-line tools
-- Android platform-tools
-- Android API 36
-- Android build-tools 36.1.0
-- a persistent Gradle cache volume
+| Secret / Variable | Purpose |
+|-------------------|---------|
+| `APPETIZE_API_TOKEN` | Required — API token for uploads |
+| `APPETIZE_ANDROID_MAIN_PUBLIC_KEY` | Optional — stable public key for the Android preview |
+| `APPETIZE_IOS_MAIN_PUBLIC_KEY` | Optional — stable public key for the iOS preview |
 
-Codespaces is intended for Android and tooling work only. It does not replace a Mac for iOS builds.
+If a public key variable is missing, the workflow creates a new Appetize app and prints the key in the job summary.
 
-## GitHub Actions Responsibilities
-
-### `ci.yml`
-
-Runs on pushes and pull requests targeting `main`.
-
-- Android: `assembleDebug`, unit tests, lint on `ubuntu-latest`
-- iOS: simulator build plus `THDRoomFinderTests` on `macos-latest`
-
-### `appetize.yml`
-
-Runs on:
-
-- pushes to `main`
-- manual `workflow_dispatch`
-
-Builds:
-
-- Android debug `.apk`
-- iOS zipped simulator `.app`
-
-Uploads both artifacts to Appetize and writes preview URLs into the Actions job summary.
-
-### `release.yml`
-
-Runs on version tags such as `v1.2.3`.
-
-Publishes:
-
-- signed Android APK to GitHub Releases
-- iOS source zip to GitHub Releases
-- iOS beta upload to TestFlight when Apple secrets are configured
-
-The workflow does **not** attach an installable iOS binary to GitHub Releases.
-
-## Appetize Setup
-
-Required secret:
-
-- `APPETIZE_API_TOKEN`
-
-Optional but recommended repository variables for stable mainline previews:
-
-- `APPETIZE_ANDROID_MAIN_PUBLIC_KEY`
-- `APPETIZE_IOS_MAIN_PUBLIC_KEY`
-
-If a public key variable is missing, the workflow can create a new Appetize app and will print the new public key in the job summary so it can be saved for future runs.
-
-## TestFlight Setup
-
-The repository assumes a single App Store Connect app record for `THDRoomFinder` using the stable bundle identifier:
-
-- `de.thd.roomfinder.ios`
-
-Required secrets:
+### iOS TestFlight
 
 | Secret | Purpose |
 |--------|---------|
 | `APP_STORE_CONNECT_ISSUER_ID` | App Store Connect issuer ID |
-| `APP_STORE_CONNECT_KEY_ID` | App Store Connect API key ID |
-| `APP_STORE_CONNECT_PRIVATE_KEY` | App Store Connect API private key (`.p8`) |
-| `APPLE_TEAM_ID` | Apple Developer team ID used for signing |
-| `APP_STORE_CONNECT_CERTIFICATES_FILE_BASE64` | Base64-encoded distribution certificate (`.p12`) |
-| `APP_STORE_CONNECT_CERTIFICATES_PASSWORD` | Password for the distribution certificate |
+| `APP_STORE_CONNECT_KEY_ID` | API key ID |
+| `APP_STORE_CONNECT_PRIVATE_KEY` | API private key (`.p8` contents) |
+| `APPLE_TEAM_ID` | Apple Developer team ID |
+| `APP_STORE_CONNECT_CERTIFICATES_FILE_BASE64` | Base64 distribution certificate (`.p12`) |
+| `APP_STORE_CONNECT_CERTIFICATES_PASSWORD` | Certificate password |
 
-Provisioning profiles are downloaded in CI from App Store Connect, so the profile itself does not need to be stored in the repository.
+TestFlight upload is skipped if any of these are missing (CI still builds and attaches artifacts).
+
+---
+
+## Optional: GitHub Codespaces
+
+A `.devcontainer` is included for cloud-based Android development without local Android SDK setup. It provisions JDK 21, Android SDK API 36, and a persistent Gradle cache volume.
+
+Codespaces supports Android and tooling work only — iOS builds require macOS + Xcode.
+
+---
 
 ## Install Paths
 
-### Android users
+| Platform | Path |
+|----------|------|
+| Android (tester) | Download signed APK from GitHub Releases → `adb install` |
+| Android (developer) | `./gradlew installDebug` |
+| iPhone (tester) | TestFlight |
+| iPhone (developer) | Xcode → Run on device |
+| Both (preview) | Appetize browser preview |
 
-- download the signed APK from GitHub Releases
-- install it on a local Android device
-
-### iPhone testers
-
-- accept the TestFlight invite or use the configured public beta link
-- install the latest beta through TestFlight
-
-## Supported Defaults
-
-- Local development remains the primary workflow.
-- Codespaces remains optional.
-- Appetize is preview-only.
-- TestFlight is the supported iPhone install path.
-- No App Store public release is planned.
-- No Play Store release is planned.
+→ See [[Installing on Device]] for full install instructions including cert-mismatch troubleshooting.

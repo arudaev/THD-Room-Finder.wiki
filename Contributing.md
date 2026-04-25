@@ -95,4 +95,4 @@ Releases are automated via GitHub Actions. To create a release:
 3. Push the tag: `git push origin v1.0.0`
 4. The release workflow will build, test, sign, and publish the APK
 
-See the [CI/CD section in the README](https://github.com/HlexNC/THD-Room-Finder#cicd) for details on required secrets.
+See [[cloud-testing]] for details on required GitHub Secrets and the CI delivery pipeline.

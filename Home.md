@@ -1,27 +1,43 @@
 # THD Room Finder
 
-Welcome to the **THD Room Finder** wiki — the documentation hub for the Android app that helps students at Technische Hochschule Deggendorf find free study rooms in real time.
+Multi-platform app (Android + iOS) that helps THD students find free study rooms in real time. Queries THD's public **THabella** scheduling system and cross-references occupied rooms against all 289 known rooms — no custom backend required.
 
-## Quick Links
+## Platform Quick-Start
 
-- [[Architecture]] — Clean Architecture layers, MVVM pattern, dependency injection, data flow
-- [[API Reference]] — THabella API endpoints, request/response schemas, field quirks
-- [[App Features]] — Detailed walkthrough of each screen and feature
-- [[Building from Source]] — Prerequisites, environment setup, build commands
-- [[Contributing]] — Branch naming, code style, commit conventions, PR process
+| Platform | Build | Install |
+|----------|-------|---------|
+| **Android** | `./gradlew assembleDebug` | `./gradlew installDebug` |
+| **iOS** | Xcode → Run | Xcode → Run on device |
 
-## About
+→ Full instructions: **[[Building from Source]]** · **[[Installing on Device]]**
 
-THD Room Finder queries THD's public scheduling system **THabella** and cross-references occupied rooms against all 289 known rooms to show which classrooms are currently available. Everything runs on-device — no custom backend required.
+## Wiki Pages
 
-**Key stats:**
-- 3 screens (Home, Room List, Room Detail)
-- 289 rooms across multiple buildings
-- Offline support with local Room database
-- 20+ unit tests
-- Material 3 with dynamic color support
+| Page | Contents |
+|------|----------|
+| [[Building from Source]] | Prerequisites, build commands for Android and iOS (debug + release) |
+| [[Installing on Device]] | ADB install, release signing, cert-mismatch fix, iOS sideloading |
+| [[Architecture]] | Clean Architecture layers, MVVM, dependency injection, data flow |
+| [[API Reference]] | THabella endpoints, request/response schemas, field quirks |
+| [[App Features]] | Screen-by-screen walkthrough |
+| [[Contributing]] | Branch naming, commit style, code conventions, PR process |
+| [[iOS Build and Sideload]] | iOS-specific: Xcode signing, simulator, TestFlight |
+| [[cloud-testing]] | Appetize browser preview, CI delivery pipeline |
 
 ## Repository
 
-- **Source:** [github.com/HlexNC/THD-Room-Finder](https://github.com/HlexNC/THD-Room-Finder)
+- **Source:** [github.com/arudaev/THD-Room-Finder](https://github.com/arudaev/THD-Room-Finder)
 - **License:** GPL-3.0
+- **Platforms:** Android 8.0+ · iOS 16+
+
+## Core Features
+
+- Free Room Finder — rooms not occupied right now
+- Building filter — FilterChip row by building code
+- Time-based lookup — check availability at a future date/time
+- Room details — capacity, facilities, contact info, day schedule
+- Room priority sorting — main-campus teaching rooms first
+- Student-friendly visibility — exclude admin/server rooms by default
+- Offline support — Room DB cache (Android); local-first (iOS)
+- Auto-refresh — silent 5-minute background refresh
+- iOS App Intents — Siri / Shortcuts integration
