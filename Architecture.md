@@ -1,172 +1,220 @@
 # Architecture
 
-THD Room Finder follows **Clean Architecture** with three distinct layers and the **MVVM** (Model-View-ViewModel) pattern for the UI layer. Data flows unidirectionally from the UI down through domain logic to data sources.
+Both platforms follow MVVM and keep UI, domain, and data as distinct layers. Neither platform has a custom backend — all logic runs on-device against THabella's public API.
 
-## Layer Overview
+---
+
+## Android
+
+### Layer Structure
 
 ```
-┌──────────────────────────────────────────────────┐
-│                    UI Layer                       │
-│          Jetpack Compose + Material 3             │
-│   Screens, Components, Navigation, ViewModels     │
-├──────────────────────────────────────────────────┤
-│                  Domain Layer                     │
-│      Use Cases, Models, Repository Interfaces     │
-├──────────────────────────────────────────────────┤
-│                   Data Layer                      │
-│   Remote: Retrofit + kotlinx-serialization        │
-│   Local:  Room Database (caching + offline)        │
-│   Repository Implementations                      │
-├──────────────────────────────────────────────────┤
-│               THabella Public API                 │
-│          thabella.th-deg.de/thabella/opn/          │
-└──────────────────────────────────────────────────┘
+UI (Jetpack Compose + Material 3)
+  └── ViewModel (StateFlow + Kotlin Coroutines)
+        └── Use Cases (pure Kotlin — no Android imports)
+              └── Repository (interface in domain, impl in data)
+                    ├── Remote: Retrofit + kotlinx.serialization → THabella
+                    └── Local:  Room DB (cache — 24h rooms / 5min events)
 ```
 
-### Dependency Rule
+**Dependency rule:** UI → Domain ← Data. Domain has no Android or framework imports, making use cases and models straightforward to unit test.
 
-- **UI** depends on **Domain**
-- **Data** implements **Domain** interfaces
-- **Domain** depends on nothing — it contains pure business logic
+### Domain Layer
 
-This means domain models and use cases have zero Android framework dependencies and are easy to unit test.
-
-## Domain Layer
-
-### Models
+**Models**
 
 | Model | Purpose |
 |-------|---------|
-| `Room` | A classroom/study room with ID, name, building code, floor, capacity, equipment, contact info |
-| `ScheduledEvent` | An event occupying a room at a specific time (start, end, duration, type) |
-| `FreeRoom` | Wraps a `Room` with `freeUntil: LocalDateTime?` — null means free for the rest of the day |
-| `Building` | A building with its code and room count |
+| `Room` | Classroom with ID, ident, building code, floor, capacity, facilities, contact |
+| `ScheduledEvent` | An event occupying a room (start, end, duration, type, room ident) |
+| `FreeRoom` | `Room` + `freeUntil: LocalDateTime?` — null means free for the rest of the day |
+| `Building` | Building code + room count |
 
-### Use Cases
+**Use Cases**
 
-**`GetFreeRoomsUseCase`**
+`GetFreeRoomsUseCase`
+1. Fetches all rooms and all events for a given datetime
+2. Marks rooms occupied where any event overlaps the query time
+3. Computes `freeUntil` for each free room (start of next event)
+4. Applies `RoomPriorityPolicy` sort (main-campus teaching rooms first)
 
-1. Fetches all rooms and all events for the given datetime
-2. Identifies which rooms are currently occupied (event overlaps the query time)
-3. Filters them out
-4. Computes `freeUntil` for each remaining room (the start time of the next event)
-5. Sorts results: free-all-day rooms first, then by longest availability, then by building and name
+`GetRoomScheduleUseCase`
+1. Fetches all events for a date
+2. Filters by the target room's ident
+3. Returns chronologically sorted list
 
-**`GetRoomScheduleUseCase`**
-
-1. Fetches all events for the given datetime
-2. Filters by the target room's identifier
-3. Sorts chronologically
-
-### Repository Interface
-
-`RoomRepository` defines three suspend functions returning `Result<T>`:
-
+**Repository Interface**
 ```kotlin
-suspend fun getAllRooms(): Result<List<Room>>
-suspend fun getRoomById(id: Int): Result<Room>
-suspend fun getScheduledEvents(dateTime: LocalDateTime): Result<List<ScheduledEvent>>
+interface RoomRepository {
+    suspend fun getAllRooms(): Result<List<Room>>
+    suspend fun getRoomById(id: Int): Result<Room>
+    suspend fun getScheduledEvents(dateTime: LocalDateTime): Result<List<ScheduledEvent>>
+}
 ```
 
-## Data Layer
+### Data Layer
 
-### Remote (API)
+**Remote — `ThabellaApiService` (Retrofit)**
+- `POST /room/findRooms` → `List<RoomDto>`
+- `POST /period/findByDate/{dt}` → `List<PeriodDto>`
+- `ignoreUnknownKeys = true` on all DTOs; all fields nullable
 
-`ThabellaApiService` is a Retrofit interface with two POST endpoints:
+**Local — `AppDatabase` (Room DB)**
 
-- `POST /room/findRooms` — returns all 289 rooms
-- `POST /period/findByDate/{dateTime}` — returns events for a date
+| Entity | Table | Cache TTL |
+|--------|-------|-----------|
+| `RoomEntity` | `rooms` | 24 hours |
+| `ScheduledEventEntity` | `scheduled_events` | 5 minutes |
+| `CacheMetadataEntity` | `cache_metadata` | tracks freshness per key |
 
-DTOs (`RoomDto`, `PeriodDto`) use `kotlinx.serialization` with `ignoreUnknownKeys = true` and nullable fields for defensive parsing.
+**Caching strategy — network-first with local fallback:**
+1. Check cache freshness against TTL
+2. Fresh and non-empty → return cached data immediately
+3. Otherwise → try network; on success, write to cache and return
+4. Network failure → return cached data, even if stale
+5. Both fail → propagate error to UI
 
-**Key quirk:** `PeriodDto.room_ident` is `Map<String, String>` (room ID → display name). One event can occupy multiple rooms, so mapping one `PeriodDto` produces N `ScheduledEvent` objects.
+### UI Layer
 
-### Local (Room Database)
+**ViewModels and UiState**
 
-`AppDatabase` with three tables:
+| Screen | ViewModel | Key state fields |
+|--------|-----------|-----------------|
+| `HomeScreen` | `HomeViewModel` | `freeRoomCount`, `totalRoomCount`, `isLoading`, `errorMessage` |
+| `RoomListScreen` | `RoomListViewModel` | `freeRooms`, `selectedBuilding`, `queryDateTime`, `isLoading` |
+| `RoomDetailScreen` | `RoomDetailViewModel` | `roomPresentation`, `events`, `isFreeNow`, `freeUntil`, `occupiedUntil` |
 
-| Entity | Table | Purpose |
-|--------|-------|---------|
-| `RoomEntity` | `rooms` | Cached room data |
-| `ScheduledEventEntity` | `scheduled_events` | Cached events, keyed by `dateKey` |
-| `CacheMetadataEntity` | `cache_metadata` | Tracks cache freshness per key |
-
-### Caching Strategy
-
-`RoomRepositoryImpl` uses a **network-first with local fallback** pattern:
-
-1. Check if local cache is fresh (within TTL)
-2. If fresh and non-empty → return local data
-3. Otherwise → try network call
-4. On success → update local cache + metadata
-5. On network failure → fall back to local data (even if stale)
-
-**TTLs:**
-- Rooms: **24 hours** (room list rarely changes)
-- Events: **5 minutes** (schedules change throughout the day)
-
-### Mappers
-
-- `RoomDto.toDomainModel()` — extracts building code, floor number, display name, facilities list from raw DTO fields
-- `PeriodDto.toDomainModels()` — expands one period into N scheduled events (one per room), computes end time from start + duration
-- `Room.toEntity()` / `RoomEntity.toDomainModel()` — domain ↔ database conversions
-- `ScheduledEvent.toEntity()` / `ScheduledEventEntity.toDomainModel()` — domain ↔ database conversions
-
-## UI Layer
-
-### Navigation
-
-Three routes managed by Compose Navigation:
-
-| Route | Path | Arguments |
-|-------|------|-----------|
-| `Home` | `"home"` | — |
-| `RoomList` | `"room_list"` | — |
-| `RoomDetail` | `"room_detail/{roomId}/{dateTimeEpoch}"` | Room ID + query time as epoch seconds |
-
-### ViewModels
-
-Each ViewModel holds a `StateFlow<UiState>` and provides event handlers:
-
-**`HomeViewModel`**
-- Loads free room count and total room count at current time
-- Provides `loadData()` and auto-refresh every 5 minutes
-
-**`RoomListViewModel`**
-- Loads free rooms for a selected datetime
-- Client-side building filter
-- `setDateTime()` / `resetToNow()` for time-based queries
-- Auto-refresh every 5 minutes
-
-**`RoomDetailViewModel`**
-- Receives `roomId` and `dateTimeEpoch` from navigation arguments
-- Loads room info + daily schedule
-- Computes current occupancy status and `freeUntil`
-- Auto-refresh every 5 minutes
-
-### Auto-Refresh
-
-Each ViewModel launches a coroutine on init:
-
+Each ViewModel exposes a single `StateFlow<UiState>` and auto-refreshes every 5 minutes:
 ```kotlin
 viewModelScope.launch {
     while (true) {
-        delay(AUTO_REFRESH_INTERVAL_MS) // 5 minutes
+        delay(AUTO_REFRESH_INTERVAL_MS)
         refreshSilently()
     }
 }
 ```
 
-This keeps displayed data current without user interaction.
+**Navigation** — Compose Navigation with three routes:
+- `home`
+- `room_list`
+- `room_detail/{roomId}/{dateTimeEpoch}`
 
-## Dependency Injection
+**Date format constants** — two objects keep formatters out of screen composables:
+- `AppDateFormats` — API-level patterns used in the data layer
+- `UiDateFormats` — display patterns (`TIME`, `DATE_HEADER`, `DATE_TIME_PICKER`) used in screens
 
-Hilt provides three modules:
+### Dependency Injection
+
+Hilt with `@InstallIn(SingletonComponent::class)`:
 
 | Module | Provides |
-|--------|----------|
-| `NetworkModule` | `Json`, `OkHttpClient`, `Retrofit`, `ThabellaApiService` |
+|--------|---------|
+| `NetworkModule` | `Json`, `OkHttpClient` (debug logging gated on `BuildConfig.DEBUG`), `Retrofit`, `ThabellaApiService` |
 | `DatabaseModule` | `AppDatabase`, `RoomDao`, `ScheduledEventDao`, `CacheMetadataDao` |
 | `RepositoryModule` | Binds `RoomRepositoryImpl` → `RoomRepository` |
 
-All are `@InstallIn(SingletonComponent::class)` for app-wide singletons.
+---
+
+## iOS
+
+### Layer Structure
+
+```
+Features/ (SwiftUI Views + @Observable ViewModels)
+  └── Domain/ (Models, RoomRepository protocol, RoomPriorityPolicy)
+        └── Data/ (RoomRepository implementation)
+              └── ThabellaAPIClient (URLSession async/await → THabella)
+```
+
+No third-party dependencies — Foundation and SwiftUI only.
+
+### Domain Layer
+
+**Models** (`Domain/RoomModels.swift`)
+
+| Model | Purpose |
+|-------|---------|
+| `Room` | Classroom with ident, display name, building, floor, capacity, facilities |
+| `ScheduledEvent` | Event with start time, duration, type |
+| `FreeRoom` | `Room` + `freeUntil: Date?` — nil means free rest of day |
+
+**Repository Protocol** (`Domain/RoomRepository.swift`)
+```swift
+protocol RoomRepositoryProviding {
+    func getAllRooms() async throws -> [Room]
+    func getScheduledEvents(for date: Date) async throws -> [ScheduledEvent]
+}
+```
+
+**Priority Policy** (`Domain/RoomPriorityPolicy.swift`) — sorts free rooms: main-campus teaching rooms first, secondary venues second, remote buildings last. Reads building metadata from `thd-room-taxonomy.json`.
+
+**Room Presentation** (`Domain/RoomPresentation.swift`) — maps a `Room` to display-ready labels using taxonomy data (building name, campus label, primary/secondary labels).
+
+### Data Layer
+
+`RoomRepository` (`Data/RoomRepository.swift`) — single concrete implementation:
+- In-memory cache with TTL-based expiry (rooms: 24h, events: 5min), consistent with Android
+- Network-first with local fallback on failure
+- `ThabellaAPIClient` wraps `URLSession` with `async/await` and `Codable` JSON decoding
+
+### Features
+
+| Feature | View | ViewModel |
+|---------|------|-----------|
+| Home | `HomeView` | `HomeViewModel` |
+| Room List | `RoomListView` | `RoomListViewModel` |
+| Room Detail | `RoomDetailView` | `RoomDetailViewModel` |
+
+Each ViewModel is `@Observable` and runs a background `Task` for 5-minute auto-refresh, mirroring the Android pattern.
+
+### App Intents (Siri / Shortcuts)
+
+`Intents/` exposes:
+- `FindFreeRoomsIntent` — returns the current prioritised free-room list; works with Siri
+- `OpenRoomIntent` — deep-links to a room's detail screen
+
+Backed by `RoomEntity` with Siri suggestions drawn from cached room data.
+
+---
+
+## Shared: Room Taxonomy
+
+`shared/thd-room-taxonomy.json` is consumed by both platforms at runtime. It defines the canonical metadata for every building, campus, and room type at THD.
+
+| Key | Contents |
+|-----|---------|
+| `buildings` | 28 entries — campus, site, display name, `isMainCampus`, regex patterns |
+| `campuses` / `sites` | Campus/site hierarchy |
+| `roomCodePatterns` | Regex patterns for normalising raw room codes from the API |
+| `roomKinds` | Room type definitions (lecture hall, lab, seminar room, …) |
+| `visibilityRules` | Default visibility per room pattern |
+| `exceptionRules` | Per-room overrides for building label, kind, visibility, campus |
+
+**Visibility classes** (used by both platforms to decide what to show by default):
+
+| Class | Meaning |
+|-------|---------|
+| `teaching_room` | Regular classrooms — shown by default |
+| `secondary_venue` | Labs, seminar rooms — shown in expanded view |
+| `exclude_default` | Admin, server, storage rooms — hidden by default |
+| `unknown` | Unrecognised room code pattern |
+
+**`isMainCampus`** — flag on `buildings` entries marking the 9 Deggendorf main-campus buildings. Used by `RoomPriorityPolicy` on both platforms to rank free rooms.
+
+Schema: `shared/thd-room-taxonomy.schema.json` (JSON Schema 2020-12).
+
+---
+
+## Cross-Platform Comparison
+
+| Concern | Android | iOS |
+|---------|---------|-----|
+| Language | Kotlin | Swift |
+| UI framework | Jetpack Compose | SwiftUI |
+| ViewModel | `ViewModel` + `StateFlow` | `@Observable` class |
+| Async | Coroutines + `suspend` | `async/await` + `Task` |
+| Networking | Retrofit + kotlinx.serialization | `URLSession` + `Codable` |
+| Local cache | Room DB (SQLite) | In-memory with TTL |
+| DI | Hilt | None (manual construction) |
+| Auto-refresh | `while(true) { delay(…) }` coroutine | Background `Task` loop |
+| Room taxonomy | `kotlinx.serialization` from assets | `JSONDecoder` from bundle |

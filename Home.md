@@ -1,43 +1,35 @@
 # THD Room Finder
 
-Multi-platform app (Android + iOS) that helps THD students find free study rooms in real time. Queries THD's public **THabella** scheduling system and cross-references occupied rooms against all 289 known rooms — no custom backend required.
+Multi-platform app (Android + iOS) that helps THD students find free study rooms in real time. Queries THD's public **THabella** scheduling system and cross-references occupied rooms against all 289 known classrooms — everything runs on-device, no custom backend.
 
-## Platform Quick-Start
+- **Android:** Kotlin + Jetpack Compose · Android 8.0+
+- **iOS:** Swift + SwiftUI · iOS 16+
+- **Repo:** [github.com/arudaev/THD-Room-Finder](https://github.com/arudaev/THD-Room-Finder) · GPL-3.0
 
-| Platform | Build | Install |
-|----------|-------|---------|
-| **Android** | `./gradlew assembleDebug` | `./gradlew installDebug` |
-| **iOS** | Xcode → Run | Xcode → Run on device |
+---
 
-→ Full instructions: **[[Building from Source]]** · **[[Installing on Device]]**
+## I'm an AI agent or automated workflow
 
-## Wiki Pages
+→ Start with **[[For Agents]]** — secrets, common tasks, known blockers, repo map.
 
-| Page | Contents |
-|------|----------|
-| [[Building from Source]] | Prerequisites, build commands for Android and iOS (debug + release) |
-| [[Installing on Device]] | ADB install, release signing, cert-mismatch fix, iOS sideloading |
-| [[Architecture]] | Clean Architecture layers, MVVM, dependency injection, data flow |
-| [[API Reference]] | THabella endpoints, request/response schemas, field quirks |
-| [[App Features]] | Screen-by-screen walkthrough |
-| [[Contributing]] | Branch naming, commit style, code conventions, PR process |
-| [[iOS Build and Sideload]] | iOS-specific: Xcode signing, simulator, TestFlight |
-| [[cloud-testing]] | Appetize browser preview, CI delivery pipeline |
+## I'm a developer setting up locally
 
-## Repository
+→ **[[Building and Deploying]]** — prerequisites, build commands, signing.  
+→ **[[Installing on Device]]** — ADB install, cert-mismatch fix, iOS sideloading.
 
-- **Source:** [github.com/arudaev/THD-Room-Finder](https://github.com/arudaev/THD-Room-Finder)
-- **License:** GPL-3.0
-- **Platforms:** Android 8.0+ · iOS 16+
+## I want to understand the codebase
 
-## Core Features
+→ **[[Architecture]]** — both platforms: layers, MVVM, DI, caching, shared taxonomy.  
+→ **[[API Reference]]** — THabella endpoints, field quirks, parsing strategy.
 
-- Free Room Finder — rooms not occupied right now
-- Building filter — FilterChip row by building code
-- Time-based lookup — check availability at a future date/time
-- Room details — capacity, facilities, contact info, day schedule
-- Room priority sorting — main-campus teaching rooms first
-- Student-friendly visibility — exclude admin/server rooms by default
-- Offline support — Room DB cache (Android); local-first (iOS)
-- Auto-refresh — silent 5-minute background refresh
-- iOS App Intents — Siri / Shortcuts integration
+## I want to contribute
+
+→ **[[Contributing]]** — branch naming, commit style, code conventions, PR process.
+
+## I want to understand the features
+
+→ **[[App Features]]** — task-oriented walkthrough of every screen and user flow.
+
+## I want to understand CI and delivery
+
+→ **[[CI and Delivery]]** — workflows, GitHub Secrets, Appetize, TestFlight, release process.
