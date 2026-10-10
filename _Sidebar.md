@@ -2,7 +2,7 @@
 
 **Start here**
 - [[Home]]
-- [[For Agents]]
+- [Current agent guide](https://github.com/arudaev/THD-Room-Finder/blob/main/AGENTS.md)
 
 **Build & Install**
 - [[Building and Deploying]]
@@ -15,6 +15,23 @@
 
 **Delivery**
 - [[CI and Delivery]]
+- [[Delivery-Setup]]
+- [Project charter](https://github.com/arudaev/THD-Room-Finder/blob/main/PROJECT-CHARTER.md)
+- [Contributor workflow](https://github.com/arudaev/THD-Room-Finder/blob/main/CONTRIBUTING.md)
 
 **Contribute**
 - [[Contributing]]
+
+**Selected scope and research**
+- [[Product-Direction]]
+- [[Market-Research]]
+- [[Interaction-Research]]
+- [[Product-Options]]
+- [[Operating-Envelope]]
+- [[Map-Expansion]]
+- [[Focus-and-Presence]]
+- [[User-Stories]]
+- [[Product-Roadmap]]
+- [[Future-Architecture]]
+- [[Design-Session-Brief]]
+- [[Open-Source-Collaboration]]
